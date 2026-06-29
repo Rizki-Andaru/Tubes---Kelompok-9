@@ -78,13 +78,32 @@ app.put('/matches/:id/result', authenticate, async (req, res) => {
     if (scoreA === undefined || scoreB === undefined || scoreA < 0 || scoreB < 0) return res.status(400).json({ message: 'Invalid score' });
     
     try {
-        const match = await prisma.match.update({
-            where: { id: parseInt(req.params.id) },
+        const match = await prisma.match.findUnique({ where: { id: parseInt(req.params.id) } });
+        if (!match) return res.status(404).json({ message: 'Match not found' });
+
+        const updatedMatch = await prisma.match.update({
+            where: { id: match.id },
             data: { scoreA, scoreB, status: 'finished' }
         });
-        res.json(match);
+        
+        if (match.phase === 'knockout' && match.nextMatchId) {
+            const winnerId = scoreA > scoreB ? match.teamAId : (scoreB > scoreA ? match.teamBId : null);
+            if (winnerId) {
+                const incoming = await prisma.match.findMany({
+                    where: { nextMatchId: match.nextMatchId },
+                    orderBy: { id: 'asc' }
+                });
+                const isTeamA = incoming[0].id === match.id;
+                await prisma.match.update({
+                    where: { id: match.nextMatchId },
+                    data: isTeamA ? { teamAId: winnerId } : { teamBId: winnerId }
+                });
+            }
+        }
+
+        res.json(updatedMatch);
     } catch (e) {
-        res.status(404).json({ message: 'Match not found' });
+        res.status(404).json({ message: 'Error updating match' });
     }
 });
 
@@ -211,7 +230,6 @@ app.post('/tournament/setup', authenticate, async (req, res) => {
 });
 
 app.post('/tournament/advance', authenticate, async (req, res) => {
-    // 1. Cek apakah masih ada pertandingan fase grup yang belum selesai
     const unfinishedMatches = await prisma.match.findFirst({
         where: { phase: 'group', status: 'scheduled' }
     });
@@ -220,14 +238,12 @@ app.post('/tournament/advance', authenticate, async (req, res) => {
         return res.status(400).json({ message: 'Masih ada pertandingan fase grup yang belum selesai' });
     }
 
-    // 2. Ambil klasemen semua grup
     const groups = await prisma.group.findMany({
         include: { teams: { include: { matchesA: { where: { status: 'finished' } }, matchesB: { where: { status: 'finished' } } } } }
     });
 
     const topTeams = [];
     for (const group of groups) {
-        // Gunakan logika klasemen yang sama
         const standings = group.teams.map(team => {
             let points = 0, goalDiff = 0;
             team.matchesA.forEach(m => {
@@ -247,34 +263,87 @@ app.post('/tournament/advance', authenticate, async (req, res) => {
         topTeams.push(standings[0].teamId, standings[1].teamId);
     }
 
-    // 3. Buat jadwal knockout sederhana (pasangan berurutan)
-    for (let i = 0; i < topTeams.length; i += 2) {
-        await prisma.match.create({
-            data: {
-                teamAId: topTeams[i],
-                teamBId: topTeams[i + 1],
-                phase: 'knockout',
-                status: 'scheduled'
-            }
+    await prisma.match.deleteMany({ where: { phase: 'knockout' } });
+
+    const r32Matches = [];
+    let teamIndex = 0;
+    for (let i = 0; i < 16; i++) {
+        let teamA = null, teamB = null;
+        if (i % 2 === 0) {
+            teamA = topTeams[teamIndex++];
+        } else {
+            teamA = topTeams[teamIndex++];
+            teamB = topTeams[teamIndex++];
+        }
+        const match = await prisma.match.create({
+            data: { teamAId: teamA, teamBId: teamB, phase: 'knockout', status: 'scheduled', round: 'Round of 32' }
         });
+        r32Matches.push(match);
     }
 
-    res.json({ message: "Jadwal fase knockout berhasil dibuat" });
+    const r16Matches = [];
+    for(let i=0; i<8; i++) {
+        const match = await prisma.match.create({ data: { phase: 'knockout', status: 'scheduled', round: 'Round of 16' } });
+        r16Matches.push(match);
+    }
+    for(let i=0; i<16; i++) {
+        await prisma.match.update({ where: { id: r32Matches[i].id }, data: { nextMatchId: r16Matches[Math.floor(i/2)].id } });
+        if (r32Matches[i].teamBId === null) {
+            const nextMatch = r16Matches[Math.floor(i/2)];
+            const isTeamA = i % 2 === 0;
+            await prisma.match.update({
+                where: { id: nextMatch.id },
+                data: isTeamA ? { teamAId: r32Matches[i].teamAId } : { teamBId: r32Matches[i].teamAId }
+            });
+            await prisma.match.update({
+                where: { id: r32Matches[i].id },
+                data: { scoreA: 0, scoreB: 0, status: 'finished' }
+            });
+        }
+    }
+
+    const qfMatches = [];
+    for(let i=0; i<4; i++) {
+        const match = await prisma.match.create({ data: { phase: 'knockout', status: 'scheduled', round: 'Quarterfinals' } });
+        qfMatches.push(match);
+    }
+    for(let i=0; i<8; i++) {
+        await prisma.match.update({ where: { id: r16Matches[i].id }, data: { nextMatchId: qfMatches[Math.floor(i/2)].id } });
+    }
+
+    const sfMatches = [];
+    for(let i=0; i<2; i++) {
+        const match = await prisma.match.create({ data: { phase: 'knockout', status: 'scheduled', round: 'Semifinals' } });
+        sfMatches.push(match);
+    }
+    for(let i=0; i<4; i++) {
+        await prisma.match.update({ where: { id: qfMatches[i].id }, data: { nextMatchId: sfMatches[Math.floor(i/2)].id } });
+    }
+
+    const finalMatch = await prisma.match.create({ data: { phase: 'knockout', status: 'scheduled', round: 'Final' } });
+    for(let i=0; i<2; i++) {
+        await prisma.match.update({ where: { id: sfMatches[i].id }, data: { nextMatchId: finalMatch.id } });
+    }
+
+    res.json({ message: "Jadwal fase knockout berhasil dibuat (Full Tree)" });
 });
 
 app.get('/bracket', async (req, res) => {
     const knockoutMatches = await prisma.match.findMany({
         where: { phase: 'knockout' },
-        include: { teamA: true, teamB: true }
+        include: { teamA: true, teamB: true },
+        orderBy: { id: 'asc' }
     });
 
     const bracket = knockoutMatches.map(m => ({
         id: m.id,
-        teamA: m.teamA.name,
-        teamB: m.teamB.name,
+        teamA: m.teamA ? m.teamA.name : 'TBD',
+        teamB: m.teamB ? m.teamB.name : 'TBD',
         scoreA: m.scoreA,
         scoreB: m.scoreB,
-        status: m.status
+        status: m.status,
+        round: m.round,
+        nextMatchId: m.nextMatchId
     }));
 
     res.json(bracket);

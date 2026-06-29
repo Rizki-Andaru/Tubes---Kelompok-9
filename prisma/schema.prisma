@@ -25,12 +25,14 @@ model Team {
 
 model Match {
   id       Int     @id @default(autoincrement())
-  teamAId  Int
-  teamBId  Int
-  teamA    Team    @relation("teamA", fields: [teamAId], references: [id])
-  teamB    Team    @relation("teamB", fields: [teamBId], references: [id])
+  teamAId  Int?
+  teamBId  Int?
+  teamA    Team?   @relation("teamA", fields: [teamAId], references: [id])
+  teamB    Team?   @relation("teamB", fields: [teamBId], references: [id])
   scoreA   Int?
   scoreB   Int?
   phase    String  // "group", "knockout"
   status   String  // "scheduled", "finished"
+  nextMatchId Int?
+  round    String? // e.g., "Round of 32", "Round of 16", "Quarterfinals", "Semifinals", "Final"
 }

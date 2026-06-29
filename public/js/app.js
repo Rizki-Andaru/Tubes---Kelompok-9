@@ -66,17 +66,67 @@ async function loadBracket() {
     let html = `<h2>Bracket Knockout</h2>`;
     if (bracket.length === 0) {
         html += `<p>Fase knockout belum dimulai.</p>`;
-    } else {
-        html += `<table>
-            <tr><th>Tim A</th><th>Tim B</th><th>Hasil</th></tr>
-            ${bracket.map(m => `
-                <tr>
-                    <td>${m.teamA}</td><td>${m.teamB}</td>
-                    <td>${m.status === 'finished' ? `${m.scoreA} - ${m.scoreB}` : 'TBD'}</td>
-                </tr>
-            `).join('')}
-        </table>`;
+        app.innerHTML = html;
+        return;
     }
+    
+    const r32 = bracket.filter(m => m.round === 'Round of 32');
+    const r16 = bracket.filter(m => m.round === 'Round of 16');
+    const qf = bracket.filter(m => m.round === 'Quarterfinals');
+    const sf = bracket.filter(m => m.round === 'Semifinals');
+    const final = bracket.filter(m => m.round === 'Final');
+
+    const leftR32 = r32.slice(0, 8);
+    const rightR32 = r32.slice(8, 16);
+    const leftR16 = r16.slice(0, 4);
+    const rightR16 = r16.slice(4, 8);
+    const leftQF = qf.slice(0, 2);
+    const rightQF = qf.slice(2, 4);
+    const leftSF = sf.slice(0, 1);
+    const rightSF = sf.slice(1, 2);
+
+    const renderMatch = (m) => `
+        <div class="match">
+            <div class="team ${m.scoreA !== null && m.scoreA > m.scoreB ? 'winner' : ''}">
+                <span class="name" title="${m.teamA}">${m.teamA}</span>
+                <span class="score">${m.status === 'finished' ? m.scoreA : ''}</span>
+            </div>
+            <div class="team ${m.scoreB !== null && m.scoreB > m.scoreA ? 'winner' : ''}">
+                <span class="name" title="${m.teamB}">${m.teamB}</span>
+                <span class="score">${m.status === 'finished' ? m.scoreB : ''}</span>
+            </div>
+        </div>
+    `;
+
+    const renderRound = (title, matches) => `
+        <div class="round">
+            <h3>${title}</h3>
+            ${matches.map(renderMatch).join('')}
+        </div>
+    `;
+
+    html += `
+        <div class="bracket-container-wrapper">
+            <div class="bracket-container">
+                <div class="bracket-half left">
+                    ${renderRound('Round of 32', leftR32)}
+                    ${renderRound('Round of 16', leftR16)}
+                    ${renderRound('Quarterfinals', leftQF)}
+                    ${renderRound('Semifinals', leftSF)}
+                </div>
+                <div class="bracket-center">
+                    <img src="../bracket-world-cup-for-tubes.png" style="display:none;" />
+                    ${renderRound('FINAL', final)}
+                </div>
+                <div class="bracket-half right">
+                    ${renderRound('Semifinals', rightSF)}
+                    ${renderRound('Quarterfinals', rightQF)}
+                    ${renderRound('Round of 16', rightR16)}
+                    ${renderRound('Round of 32', rightR32)}
+                </div>
+            </div>
+        </div>
+    `;
     app.innerHTML = html;
 }
 
