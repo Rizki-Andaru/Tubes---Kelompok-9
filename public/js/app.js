@@ -207,11 +207,13 @@ async function updateMatch(id) {
 async function setupTournament() {
     await fetch('/tournament/setup', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
     alert('Setup selesai');
+    loadAdminMatches();
 }
 
 async function advanceTournament() {
     await fetch('/tournament/advance', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
     alert('Advance selesai');
+    loadAdminMatches();
 }
 
 showPage('standings');

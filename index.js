@@ -70,7 +70,15 @@ app.get('/matches', async (req, res) => {
         where: { ...(phase && { phase }), ...(status && { status }) },
         include: { teamA: true, teamB: true }
     });
-    res.json(matches.map(m => ({ id: m.id, teamA: m.teamA.name, teamB: m.teamB.name, scoreA: m.scoreA, scoreB: m.scoreB, phase: m.phase, status: m.status })));
+    res.json(matches.map(m => ({ 
+        id: m.id, 
+        teamA: m.teamA ? m.teamA.name : 'TBD', 
+        teamB: m.teamB ? m.teamB.name : 'TBD', 
+        scoreA: m.scoreA, 
+        scoreB: m.scoreB, 
+        phase: m.phase, 
+        status: m.status 
+    })));
 });
 
 app.put('/matches/:id/result', authenticate, async (req, res) => {
